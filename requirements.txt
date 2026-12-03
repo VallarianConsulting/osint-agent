@@ -1,0 +1,3 @@
+# Runtime needs nothing beyond the standard library.
+# Tests need pytest only:
+pytest>=8

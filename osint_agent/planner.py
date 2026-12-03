@@ -1,0 +1,83 @@
+"""The planner: a model decides which tools to run and why.
+
+Two rules the code enforces even when the model does not behave:
+ - it may only name tools that exist in the registry; an unknown name is dropped
+   with a record, never executed and never fatal;
+ - the endpoint is whatever the environment says. No host is written in this file.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+
+from .models import Case
+from .settings import Settings
+
+
+@dataclass(frozen=True)
+class PlanStep:
+    tool: str
+    reason: str
+
+
+class Planner:
+    def plan(self, case: Case, target: str, available: list[str]) -> list[PlanStep]:
+        raise NotImplementedError
+
+
+class MockPlanner(Planner):
+    """Deterministic planner for tests and for a reproducible demo run."""
+
+    def __init__(self, steps=None):
+        self.steps = list(steps or [])
+
+    def plan(self, case: Case, target: str, available: list[str]) -> list[PlanStep]:
+        chosen = self.steps or list(available)
+        return [PlanStep(s, "preset plan") for s in chosen if s in available]
+
+
+class OpenAICompatiblePlanner(Planner):
+    SYSTEM = (
+        "You are an OSINT planning assistant for a licensed investigator. "
+        'Return JSON: {"plan": [{"tool": "name", "reason": "one line"}]}. '
+        "Use only the tool names you are given. Do not invent sources or facts."
+    )
+
+    def __init__(self, http, settings: Settings):
+        self.http = http
+        self.settings = settings
+        self.dropped: list[str] = []
+        for key in ("base_url", "api_key", "model"):
+            if not settings.model.get(key):
+                raise ValueError(f"planner needs {key} from the environment")
+
+    def plan(self, case: Case, target: str, available: list[str]) -> list[PlanStep]:
+        url = self.settings.model["base_url"].rstrip("/") + "/chat/completions"
+        body = json.dumps({
+            "model": self.settings.model["model"],
+            "messages": [
+                {"role": "system", "content": self.SYSTEM},
+                {"role": "user", "content": f"case: {case.case_id} | subject: {case.subject} | target: {target} | tools: {', '.join(available)}"},
+            ],
+            "response_format": {"type": "json_object"},
+        })
+        resp = self.http.fetch(url, headers={"Authorization": f"Bearer {self.settings.model['api_key']}",
+                                             "Content-Type": "application/json"},
+                               timeout=self.settings.timeout_seconds)
+        if resp.status != 200:
+            raise ValueError(f"planner endpoint answered {resp.status}")
+        data = resp.json()
+        content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+        try:
+            raw = json.loads(content)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"planner returned something that is not JSON: {e}") from e
+
+        steps = []
+        for s in raw.get("plan", []):
+            name = str(s.get("tool", "")).strip()
+            if name in available:
+                steps.append(PlanStep(name, str(s.get("reason", ""))[:200]))
+            else:
+                self.dropped.append(name)  # recorded, not executed
+        return steps
