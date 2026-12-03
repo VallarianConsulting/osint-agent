@@ -32,7 +32,7 @@ from .tools.username import UsernameTool
 from .tools.web import WebSearchTool
 
 
-def default_registry(settings, http, audit, case) -> Registry:
+def default_registry(settings, http, audit) -> Registry:
     return Registry([
         DnsTool(UdpTransport("1.1.1.1", timeout=settings.timeout_seconds)),
         WhoisTool(TcpTransport("whois.iana.org", timeout=settings.timeout_seconds)),
@@ -74,8 +74,8 @@ def main(argv=None) -> int:
         planner = MockPlanner()
         http = None
     else:
-        http = UrllibFetcher()
-        registry = default_registry(settings, http, audit, case)
+        http = UrllibFetcher(settings.user_agent)
+        registry = default_registry(settings, http, audit)
         try:
             planner = OpenAICompatiblePlanner(http, settings)
         except ValueError as e:

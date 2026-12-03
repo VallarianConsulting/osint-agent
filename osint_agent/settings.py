@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .http import DEFAULT_USER_AGENT
+
 DEFAULTS = {
     "timeout_seconds": 10,
     "max_calls_per_minute": 12,
@@ -17,6 +19,7 @@ class Settings:
     max_calls_per_minute: int = DEFAULTS["max_calls_per_minute"]
     window_seconds: int = DEFAULTS["window_seconds"]
     model: dict = field(default_factory=dict)
+    user_agent: str = DEFAULT_USER_AGENT
     hibp_key: str = ""
     search: dict = field(default_factory=dict)
     warnings: list = field(default_factory=list)
@@ -50,6 +53,7 @@ def load_settings(env: dict | None = None) -> Settings:
         "model": (env.get("OPENAI_MODEL") or "").strip(),
     }
     s.hibp_key = (env.get("HIBP_API_KEY") or "").strip()
+    s.user_agent = (env.get("OSINT_USER_AGENT") or DEFAULT_USER_AGENT).strip()
     s.search = {
         "base_url": (env.get("SEARCH_BASE_URL") or "").strip(),
         "api_key": (env.get("SEARCH_API_KEY") or "").strip(),

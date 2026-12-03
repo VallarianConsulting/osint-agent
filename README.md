@@ -5,10 +5,9 @@ investigators. An LLM plans the investigation, tool plugins gather, every findin
 cited to its source with the time it was retrieved and a saved copy of what was seen,
 and the output is a case report with a timeline and an evidence index.
 
-This is a rebuild of a v1 desktop app. What v1 did well was tool breadth; what it could
-not do was say where a fact came from, or hold a lookup to a stated purpose. v2 is
-smaller and stricter on purpose: fewer tools, but every line in a report can be stood
-behind.
+This is a rebuild of a v1 desktop app. v1 had tool breadth; what it could not do was say
+where a fact came from, or hold a lookup to a stated purpose. v2 is smaller and stricter
+on purpose: fewer tools, but every line in a report can be stood behind.
 
 ## What it does
 
@@ -37,18 +36,22 @@ behind.
 - **Refused sources are enforced in code.** The people-search sites v1 scraped — their
   terms do not permit automated access — are a list in `ethics.py` that the registry
   checks before a tool runs. A test proves a refused source never reaches `run()`.
-- **Rate limits refuse rather than queue.** A tool that has used its window returns a
-  finding saying so; it does not hold up the rest of the case. The limit is per tool,
-  not global, and is tested with an injected clock so recovery is proven, not assumed.
+- **Rate limits refuse rather than queue**, per tool, with an injected clock so recovery
+  is proven and not assumed.
 - **A tool that fails does not take the run down.** Exceptions become findings.
-- **People and address lookups go through a licensed provider** behind an interface. The
-  package ships a mock adapter so it runs without a key, and each query is written to the
-  audit log with the purpose from the case file.
+- **People and address lookups go through a licensed provider** behind an interface. A
+  mock adapter is shipped so it runs without a key, and each query is written to the audit
+  log with the purpose from the case file.
 - **No stalking features.** No home-address or relative aggregation anywhere in the
   package; a test fails if one creeps back in.
+- **The network interface supports POST with a body and puts a User-Agent on every
+  request.** Both were proved by a live run, not by reading the code: a planner that
+  builds a JSON body but calls a GET-only fetch gets a 404, and urllib's default
+  User-Agent is rejected by Cloudflare. The interface applies the agent; a caller may
+  still override it.
 - **The DNS parser follows name compression** and skips the question section before
   reading records — a fixed-offset parser reads the wrong bytes and reports no answer at
-  all. That was caught by a test, not by eye.
+  all. Caught by a test.
 - **A plain 200 with no informative headers is not a finding**, and "not in the dataset"
   is reported as that, not as a failure.
 - **Every external call is behind an interface**, so the tests run with no network and no
@@ -62,17 +65,17 @@ osint_agent/
   casefile.py    case loading, audit log (purpose on every line), saved copies
   ethics.py      refused sources + the authorised-use notice
   clock.py       injectable clock + per-tool rate limiter
-  http.py        one network interface, timeout on every request
+  http.py        one network interface, GET and POST, timeout and User-Agent on every request
   net.py         DNS over UDP, WHOIS over TCP, response parser
   subprocess.py  runner interface (sherlock / maigret as subprocesses)
   providers.py   licensed person provider + web search interfaces, mocks shipped
   planner.py     planner interface + an OpenAI-compatible implementation
   agent.py       plan -> tools -> findings
   report.py      the cited case report: timeline + evidence index
-  cli.py         CLI
+  cli.py, __main__.py   CLI, so `python3 -m osint_agent` works
   fakes.py       the same interfaces with supplied answers (demo + tests)
   tools/         base (registry) + dns/whois/crtsh/headers/hibp/search/person/username
-tests/           51 tests, all against mocks; nothing in the suite makes a live call
+tests/           one file per area; nothing makes a live call unless you ask for it
 examples/        case.example.json + demo.py (the sample report below comes from this)
 ```
 
@@ -80,15 +83,16 @@ examples/        case.example.json + demo.py (the sample report below comes from
 
 ```bash
 python3 -m pip install -r requirements.txt      # runtime needs nothing beyond the standard library
-python3 -m pytest -q                            # 51 tests, no network
+python3 -m pytest -q                            # 57 tests, no network; the live test is skipped
 python3 examples/demo.py                        # the sample report, generated with mocks
 python3 -m osint_agent --case examples/case.example.json --target demo.example --offline
 python3 -m osint_agent --case examples/case.example.json --target demo.example
 ```
 
-Environment (all optional, see `.env.example`): the OpenAI-compatible endpoint, an
-official breach API key, a search endpoint, timeouts and the per-tool rate limit.
-Invalid values keep the default and are reported; nothing throws at import time.
+Environment (all optional, see `.env.example`): the OpenAI-compatible endpoint, an official
+breach API key, a search endpoint, timeouts, the per-tool rate limit, and the User-Agent.
+Invalid values keep the default and are reported; nothing throws at import time. One live
+smoke test runs only when `OSINT_LIVE_TEST=1` is set.
 
 A licensed provider (TLOxp, IRB or similar) plugs in by implementing one method:
 
@@ -102,7 +106,7 @@ class TloxProvider(PersonProvider):
 
 ## Sample case report
 
-Generated by `python3 examples/demo.py` on a fictional subject, with mock adapters:
+Real output of `python3 examples/demo.py` (fictional subject, mock adapters):
 
 ```markdown
 # Case DEMO-0001 - A fictional subject
@@ -110,9 +114,10 @@ Generated by `python3 examples/demo.py` on a fictional subject, with mock adapte
 **Permissible purpose:** Verify the stated business domain and public web presence for an insurance claim.
 **Generated:** 2026-12-03T09:07:00+00:00
 
-> This report is produced for an authorised purpose stated on the case file. It is a record
-> of what public and licensed sources showed at the time each was retrieved. It is not a
-> finding of fact about a person.
+> This report is produced for an authorised purpose stated on the case file. It is a record of what public and licensed sources showed at the time each was retrieved. It is not a finding of fact about a person.
+
+## Claims
+_No conclusions. This report records what was retrieved._
 
 ## Timeline
 
@@ -124,7 +129,7 @@ Generated by `python3 examples/demo.py` on a fictional subject, with mock adapte
 | 2026-12-03T09:05:00+00:00 | http_headers | ok | https://demo.example/ | https://demo.example/ answered 200; headers: server, strict-transport-security [E4] |
 | 2026-12-03T09:05:00+00:00 | person | skipped | - | mock-licensed-provider returned nothing for demo.example; the purpose was recorded. [-] |
 | 2026-12-03T09:07:00+00:00 | hibp | ok | https://api.haveibeenpwned.com/api/v3/breachedaccount/demo@example.test?truncateResponse=false | demo@example.test appears in 1 official breach record(s): DemoBreach [E5] |
-| 2026-12-03T09:07:00+00:00 | web_search | ok | web-search | search returned 1 result(s): https://demo.example/about [E6] |
+| 2026-12-03T09:07:00+00:00 | web_search | ok | web-search | search for A fictional subject "demo@example.test" returned 1 result(s): https://demo.example/about [E6] |
 | 2026-12-03T09:07:00+00:00 | username | skipped | - | sherlock is not installed here; install it or remove this tool from the registry. [-] |
 
 ## Evidence index
@@ -132,23 +137,39 @@ Generated by `python3 examples/demo.py` on a fictional subject, with mock adapte
 | Ref | Tool | Source | Retrieved | SHA-256 | Saved copy |
 |---|---|---|---|---|---|
 | E1 | dns | dns-resolver | 2026-12-03T09:05:00+00:00 | dedfe63fe9090b50f8f2c5e274dce8c5786e211c5b97f4b30302b1ffc81a9056 | DEMO-0001/01-dns-dedfe63fe909.txt |
-| E5 | hibp | https://api.haveibeenpwned.com/... | 2026-12-03T09:07:00+00:00 | (hash of the saved copy) | DEMO-0001/05-hibp-....txt |
+| E2 | whois | whois-port-43 | 2026-12-03T09:05:00+00:00 | a90579a78593ddeb56a6f116a5734cd5fec745e3c705f7599c22409d6114dcce | DEMO-0001/02-whois-a90579a78593.txt |
+| E3 | crtsh | https://crt.sh/?q=demo.example&output=json | 2026-12-03T09:05:00+00:00 | df64303cb457bdbfb63806c11091e4217b7d9e7938f312e9459429553d1813a1 | DEMO-0001/03-crtsh-df64303cb457.txt |
+| E4 | http_headers | https://demo.example/ | 2026-12-03T09:05:00+00:00 | 572bc7a9b5c4dd55a2893b7b32262d83782518f0ef2c1238fa2e069b381378a9 | DEMO-0001/04-http_headers-572bc7a9b5c4.txt |
+| E5 | hibp | https://api.haveibeenpwned.com/api/v3/breachedaccount/demo@example.test?truncateResponse=false | 2026-12-03T09:07:00+00:00 | 12a6cbddafc01fa36256eb0d98c08369ad5ef45e0ae02037141a83028029c60c | DEMO-0001/06-hibp-12a6cbddafc0.txt |
+| E6 | web_search | web-search | 2026-12-03T09:07:00+00:00 | 82db09fc209241a40136b21a1905b8a6c11804d631197cf517f7dfa34094cf96 | DEMO-0001/07-web_search-82db09fc2092.txt |
 
 _Refused, rate-limited and failed tools are listed in the timeline as what did not happen._
+
 ```
 
 ## Test results
 
 ```
-51 passed in 0.05s
+57 passed, 1 skipped in 0.14s
 ```
 
+With the live test asked for (`OSINT_LIVE_TEST=1`), the same suite against
+`https://example.com/` through the real fetcher:
+
+```
+58 passed in 0.24s
+```
+
+(The pytest-asyncio warning you may see comes from a plugin installed in the environment,
+not from this package.)
+
 Covered: a case without a purpose is refused; an `ok` finding without a source is refused;
-a hash that does not match its copy is refused; a refused source never reaches a tool;
-the rate limit refuses and then recovers; a failing tool does not stop the case; the DNS
-parser follows compression; non-200 and "not in the dataset" are reported as what they
-are; the planner cannot name a tool that does not exist and the endpoint is built only
-from env config; the report refuses an uncited claim; the timeline is ordered by time; the
-audit log carries the purpose on every line. The suite makes no live network calls.
+a hash that does not match its copy is refused; a refused source never reaches a tool; the
+rate limit refuses and then recovers; a failing tool does not stop the case; the DNS parser
+follows name compression; non-200 and "not in the dataset" are reported as what they are;
+the planner posts its body (a GET-only fetch is what 404'd in a live run) and cannot name a
+tool that does not exist; the endpoint is built only from env config; every request carries a
+User-Agent; `python3 -m osint_agent` runs as a program; the report refuses an uncited claim;
+the timeline is ordered by time; the audit log carries the purpose on every line.
 
 MIT licensed.

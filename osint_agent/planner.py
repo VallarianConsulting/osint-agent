@@ -61,9 +61,8 @@ class OpenAICompatiblePlanner(Planner):
             ],
             "response_format": {"type": "json_object"},
         })
-        resp = self.http.fetch(url, headers={"Authorization": f"Bearer {self.settings.model['api_key']}",
-                                             "Content-Type": "application/json"},
-                               timeout=self.settings.timeout_seconds)
+        resp = self.http.post(url, body, headers={"Authorization": f"Bearer {self.settings.model['api_key']}"},
+                              timeout=self.settings.timeout_seconds)
         if resp.status != 200:
             raise ValueError(f"planner endpoint answered {resp.status}")
         data = resp.json()

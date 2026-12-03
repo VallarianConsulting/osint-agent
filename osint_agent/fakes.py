@@ -8,17 +8,19 @@ import json
 from datetime import datetime, timezone
 
 from .clock import FixedClock
-from .http import Fetcher, HttpResponse
+from .http import DEFAULT_USER_AGENT, Fetcher, HttpResponse
 
 
 class FakeFetcher(Fetcher):
-    def __init__(self, responses=None, error=None):
+    def __init__(self, responses=None, error=None, user_agent=DEFAULT_USER_AGENT):
+        super().__init__(user_agent)
         self.responses = dict(responses or {})
         self.error = error
         self.calls = []
 
-    def fetch(self, url, headers=None, timeout=10):
-        self.calls.append({"url": url, "headers": dict(headers or {}), "timeout": timeout})
+    def _send(self, url, body, headers, timeout, method):
+        self.calls.append({"url": url, "method": method, "body": body,
+                           "headers": self.headers(headers), "timeout": timeout})
         if self.error:
             raise self.error
         r = self.responses.get(url)
@@ -26,8 +28,13 @@ class FakeFetcher(Fetcher):
             return HttpResponse(url, 404, {}, "")
         if isinstance(r, dict) and "status" in r:
             return HttpResponse(url, r["status"], dict(r.get("headers") or {}), str(r.get("body", "")))
-        body = json.dumps(r) if isinstance(r, (dict, list)) else str(r)
-        return HttpResponse(url, 200, {"server": "demo"}, body)
+        return HttpResponse(url, 200, {"server": "demo"}, json.dumps(r) if isinstance(r, (dict, list)) else str(r))
+
+    def fetch(self, url, headers=None, timeout=10):
+        return self._send(url, None, headers, timeout, "GET")
+
+    def post(self, url, body, headers=None, timeout=10):
+        return self._send(url, body, {"Content-Type": "application/json", **(headers or {})}, timeout, "POST")
 
 
 class FakeTransport:
