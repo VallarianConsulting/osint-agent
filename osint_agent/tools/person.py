@@ -15,6 +15,7 @@ from .base import RunContext, Tool
 
 
 class PersonTool(Tool):
+    accepts = ("handle",)  # a person name, through a licensed provider
     name = "person"
 
     def __init__(self, provider: PersonProvider, audit: AuditLog):

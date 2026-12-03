@@ -9,6 +9,7 @@ from .base import RunContext, Tool
 
 
 class WebSearchTool(Tool):
+    accepts = ("domain", "email", "handle",)  # any named target
     name = "web_search"
 
     def __init__(self, provider: SearchProvider):

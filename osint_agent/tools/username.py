@@ -12,6 +12,7 @@ from .base import RunContext, Tool
 
 
 class UsernameTool(Tool):
+    accepts = ("handle",)  # a handle
     name = "username"
 
     def __init__(self, runner: Runner, binary: str = "sherlock"):

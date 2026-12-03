@@ -54,6 +54,12 @@ on purpose: fewer tools, but every line in a report can be stood behind.
   all. Caught by a test.
 - **A plain 200 with no informative headers is not a finding**, and "not in the dataset"
   is reported as that, not as a failure.
+- **Tools declare what kind of target they answer for.** A tool names the kinds it
+  accepts (`domain`, `email`, `handle`); the target's kind is read from its shape by a
+  stated rule, and the caller can state it with `--target-type`. A username search given an
+  email address is recorded as skipped, not run and reported as nothing, and the planner is
+  only offered the tools that fit the target. A tool that cannot run at all — no API key,
+  no installed binary — is a skip; a provider that answered wrong is an error.
 - **Every external call is behind an interface**, so the tests run with no network and no
   keys, and a demo is reproducible.
 
@@ -74,7 +80,7 @@ osint_agent/
   report.py      the cited case report: timeline + evidence index
   cli.py, __main__.py   CLI, so `python3 -m osint_agent` works
   fakes.py       the same interfaces with supplied answers (demo + tests)
-  tools/         base (registry) + dns/whois/crtsh/headers/hibp/search/person/username
+  tools/         base (registry + target kinds) + dns/whois/crtsh/headers/hibp/search/person/username
 tests/           one file per area; nothing makes a live call unless you ask for it
 examples/        case.example.json + demo.py (the sample report below comes from this)
 ```
@@ -83,10 +89,11 @@ examples/        case.example.json + demo.py (the sample report below comes from
 
 ```bash
 python3 -m pip install -r requirements.txt      # runtime needs nothing beyond the standard library
-python3 -m pytest -q                            # 57 tests, no network; the live test is skipped
+python3 -m pytest -q                            # 60 tests, no network; the live test is skipped
 python3 examples/demo.py                        # the sample report, generated with mocks
 python3 -m osint_agent --case examples/case.example.json --target demo.example --offline
 python3 -m osint_agent --case examples/case.example.json --target demo.example
+python3 -m osint_agent --case examples/case.example.json --target theclub.tester --target-type handle
 ```
 
 Environment (all optional, see `.env.example`): the OpenAI-compatible endpoint, an official
@@ -127,10 +134,8 @@ _No conclusions. This report records what was retrieved._
 | 2026-12-03T09:05:00+00:00 | whois | ok | whois-port-43 | WHOIS for demo.example: creation: 2019-04-11T09:12:00Z; registrar: Example Registrar, Inc. [E2] |
 | 2026-12-03T09:05:00+00:00 | crtsh | ok | https://crt.sh/?q=demo.example&output=json | crt.sh has 2 distinct name entries for demo.example [E3] |
 | 2026-12-03T09:05:00+00:00 | http_headers | ok | https://demo.example/ | https://demo.example/ answered 200; headers: server, strict-transport-security [E4] |
-| 2026-12-03T09:05:00+00:00 | person | skipped | - | mock-licensed-provider returned nothing for demo.example; the purpose was recorded. [-] |
 | 2026-12-03T09:07:00+00:00 | hibp | ok | https://api.haveibeenpwned.com/api/v3/breachedaccount/demo@example.test?truncateResponse=false | demo@example.test appears in 1 official breach record(s): DemoBreach [E5] |
 | 2026-12-03T09:07:00+00:00 | web_search | ok | web-search | search for A fictional subject "demo@example.test" returned 1 result(s): https://demo.example/about [E6] |
-| 2026-12-03T09:07:00+00:00 | username | skipped | - | sherlock is not installed here; install it or remove this tool from the registry. [-] |
 
 ## Evidence index
 
@@ -140,24 +145,23 @@ _No conclusions. This report records what was retrieved._
 | E2 | whois | whois-port-43 | 2026-12-03T09:05:00+00:00 | a90579a78593ddeb56a6f116a5734cd5fec745e3c705f7599c22409d6114dcce | DEMO-0001/02-whois-a90579a78593.txt |
 | E3 | crtsh | https://crt.sh/?q=demo.example&output=json | 2026-12-03T09:05:00+00:00 | df64303cb457bdbfb63806c11091e4217b7d9e7938f312e9459429553d1813a1 | DEMO-0001/03-crtsh-df64303cb457.txt |
 | E4 | http_headers | https://demo.example/ | 2026-12-03T09:05:00+00:00 | 572bc7a9b5c4dd55a2893b7b32262d83782518f0ef2c1238fa2e069b381378a9 | DEMO-0001/04-http_headers-572bc7a9b5c4.txt |
-| E5 | hibp | https://api.haveibeenpwned.com/api/v3/breachedaccount/demo@example.test?truncateResponse=false | 2026-12-03T09:07:00+00:00 | 12a6cbddafc01fa36256eb0d98c08369ad5ef45e0ae02037141a83028029c60c | DEMO-0001/06-hibp-12a6cbddafc0.txt |
-| E6 | web_search | web-search | 2026-12-03T09:07:00+00:00 | 82db09fc209241a40136b21a1905b8a6c11804d631197cf517f7dfa34094cf96 | DEMO-0001/07-web_search-82db09fc2092.txt |
+| E5 | hibp | https://api.haveibeenpwned.com/api/v3/breachedaccount/demo@example.test?truncateResponse=false | 2026-12-03T09:07:00+00:00 | 12a6cbddafc01fa36256eb0d98c08369ad5ef45e0ae02037141a83028029c60c | DEMO-0001/05-hibp-12a6cbddafc0.txt |
+| E6 | web_search | web-search | 2026-12-03T09:07:00+00:00 | 82db09fc209241a40136b21a1905b8a6c11804d631197cf517f7dfa34094cf96 | DEMO-0001/06-web_search-82db09fc2092.txt |
 
 _Refused, rate-limited and failed tools are listed in the timeline as what did not happen._
 
 ```
-
 ## Test results
 
 ```
-57 passed, 1 skipped in 0.14s
+60 passed, 1 skipped in 0.12s
 ```
 
 With the live test asked for (`OSINT_LIVE_TEST=1`), the same suite against
 `https://example.com/` through the real fetcher:
 
 ```
-58 passed in 0.24s
+61 passed in 0.37s
 ```
 
 (The pytest-asyncio warning you may see comes from a plugin installed in the environment,
@@ -170,6 +174,6 @@ follows name compression; non-200 and "not in the dataset" are reported as what 
 the planner posts its body (a GET-only fetch is what 404'd in a live run) and cannot name a
 tool that does not exist; the endpoint is built only from env config; every request carries a
 User-Agent; `python3 -m osint_agent` runs as a program; the report refuses an uncited claim;
-the timeline is ordered by time; the audit log carries the purpose on every line.
+the timeline is ordered by time; the audit log carries the purpose on every line; a tool given the wrong kind of target is skipped and not run; a missing API key is a skip while a provider error stays an error.
 
 MIT licensed.

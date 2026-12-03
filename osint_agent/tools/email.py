@@ -1,7 +1,8 @@
 """Breach exposure through the official API only. No scraping, no mirror site.
 
-A missing key is a clear error, not a silent skip: an investigator has to know the
-tool did not run. The response is kept verbatim as the saved copy."""
+A missing key is recorded as a skip: the tool could not run, and nothing was
+measured. A provider answer - 404, 429, a timeout - is an error, because something
+was asked and something came back wrong. The response is kept verbatim as the saved copy."""
 from __future__ import annotations
 
 from ..clock import iso
@@ -12,6 +13,7 @@ SOURCE = "api.haveibeenpwned.com"
 
 
 class HibpTool(Tool):
+    accepts = ("email",)  # an email address
     name = "hibp"
     source = SOURCE
 
@@ -23,7 +25,7 @@ class HibpTool(Tool):
         when = iso(ctx.clock.now())
         key = ctx.settings.hibp_key
         if not key:
-            return make_finding(self.name, ERROR,
+            return make_finding(self.name, SKIPPED,
                                 "no API key for the official breach API, so nothing was queried.",
                                 SOURCE, "", when)
         resp = self.http.fetch(url, headers={"User-Agent": "osint-agent/2.0", "hibp-api-key": key},

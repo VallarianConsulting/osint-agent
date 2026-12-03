@@ -24,7 +24,7 @@ from .providers import MockPersonProvider, MockSearchProvider
 from .report import render_case_report
 from .settings import load_settings
 from .subprocess import SystemRunner
-from .tools.base import Registry
+from .tools.base import Registry, TARGET_KINDS
 from .tools.email import HibpTool
 from .tools.infra import CertTransparencyTool, DnsTool, HttpHeaderTool, WhoisTool
 from .tools.person import PersonTool
@@ -53,6 +53,8 @@ def main(argv=None) -> int:
     ap.add_argument("--evidence-dir", default="evidence")
     ap.add_argument("--audit-log", default="audit.jsonl")
     ap.add_argument("--offline", action="store_true", help="mock planner and providers, no network")
+    ap.add_argument("--target-type", default="", choices=list(TARGET_KINDS),
+                      help="state the kind of target; by default it is read from the shape of the target")
     args = ap.parse_args(argv)
 
     try:
@@ -83,7 +85,7 @@ def main(argv=None) -> int:
             return 2
 
     run = CaseRun(registry, planner, clock, _limiter(settings, clock), settings)
-    steps, findings = run.run(case, args.target)
+    steps, findings = run.run(case, args.target, target_type=args.target_type)
 
     report = render_case_report(case, findings, [], store, audit, clock.now().isoformat())
     Path(args.out).write_text(report, encoding="utf-8")

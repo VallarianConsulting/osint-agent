@@ -13,6 +13,7 @@ from .base import RunContext, Tool
 
 
 class DnsTool(Tool):
+    accepts = ("domain",)
     name = "dns"
     source = "dns-resolver"
 
@@ -34,6 +35,7 @@ class DnsTool(Tool):
 
 
 class WhoisTool(Tool):
+    accepts = ("domain",)
     name = "whois"
     source = "whois-port-43"
 
@@ -60,6 +62,7 @@ class WhoisTool(Tool):
 
 
 class CertTransparencyTool(Tool):
+    accepts = ("domain",)
     name = "crtsh"
     source = "crt.sh"
 
@@ -84,6 +87,7 @@ class CertTransparencyTool(Tool):
 
 
 class HttpHeaderTool(Tool):
+    accepts = ("domain",)
     name = "http_headers"
     source = "target-host"
 

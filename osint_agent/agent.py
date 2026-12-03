@@ -15,10 +15,10 @@ class CaseRun:
         self.limiter = limiter
         self.settings = settings
 
-    def run(self, case: Case, target: str, extras: dict | None = None) -> tuple[list[PlanStep], list[Finding]]:
+    def run(self, case: Case, target: str, extras: dict | None = None, target_type: str = "") -> tuple[list[PlanStep], list[Finding]]:
         ctx = RunContext(case=case, target=target, settings=self.settings, clock=self.clock,
-                         limiter=self.limiter, extras=extras or {})
-        available = self.registry.names()
+                         limiter=self.limiter, extras=extras or {}, target_type=target_type)
+        available = self.registry.names(ctx.target_type)
         steps = self.planner.plan(case, target, available)
         findings: list[Finding] = []
         by_name = {t.name: t for t in self.registry.tools}
