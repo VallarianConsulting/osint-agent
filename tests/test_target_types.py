@@ -48,8 +48,8 @@ def test_target_type_is_classified_by_a_stated_rule_not_a_guess():
     assert classify_target("someone") == "handle"
     # A handle that looks like a domain is read as a domain by the stated rule; when a
     # caller knows better it says so, and the explicit kind wins. That is what --target-type is for.
-    assert classify_target("theclub.tester") == "domain"
-    c = ctx("theclub.tester", "handle")
+    assert classify_target("fictional.handle") == "domain"
+    c = ctx("fictional.handle", "handle")
     assert c.target_type == "handle"
 
 
@@ -87,10 +87,10 @@ def test_the_cli_honours_a_stated_kind(tmp_path):
     case = tmp_path / "case.json"
     case.write_text(json.dumps({"case_id": "DEMO-2", "subject": "someone", "purpose": "fraud review"}), encoding="utf-8")
     out = tmp_path / "report.md"
-    rc = main(["--case", str(case), "--target", "theclub.tester", "--target-type", "handle",
+    rc = main(["--case", str(case), "--target", "fictional.handle", "--target-type", "handle",
                "--offline", "--out", str(out), "--evidence-dir", str(tmp_path / "ev"),
                "--audit-log", str(tmp_path / "audit.jsonl")])
-    assert rc == 0
+    assert rc == 2, "the run looked and had nothing to claim; that is what the exit says"
     text = out.read_text(encoding="utf-8")
     # A stated handle means the domain tools are not offered; the handle tool is.
     assert "dns" not in text

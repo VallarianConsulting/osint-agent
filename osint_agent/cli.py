@@ -17,6 +17,8 @@ from .agent import CaseRun
 from .casefile import AuditLog, EvidenceStore, load_case
 from .clock import SystemClock
 from .http import UrllibFetcher
+from .claims import build_claims, recorded_claims
+from .outcomes import CODE_NAME, tool_fact, weakest
 from .models import CaseError
 from .net import TcpTransport, UdpTransport
 from .planner import MockPlanner, OpenAICompatiblePlanner
@@ -32,6 +34,9 @@ from .tools.username import UsernameTool
 from .tools.web import WebSearchTool
 
 
+_UNSET = object()   # not the same as being told there is no judgement layer
+
+
 def default_registry(settings, http, audit) -> Registry:
     return Registry([
         DnsTool(UdpTransport("1.1.1.1", timeout=settings.timeout_seconds)),
@@ -45,7 +50,7 @@ def default_registry(settings, http, audit) -> Registry:
     ])
 
 
-def main(argv=None) -> int:
+def main(argv=None, claims_source=_UNSET) -> int:
     ap = argparse.ArgumentParser(prog="osint-agent", description="Cited OSINT case report.")
     ap.add_argument("--case", required=True, help="case file (JSON: case_id, subject, purpose)")
     ap.add_argument("--target", required=True, help="the handle, domain or address to look up")
@@ -62,6 +67,10 @@ def main(argv=None) -> int:
     except CaseError as e:
         print(f"case file rejected: {e}", file=sys.stderr)
         return 2
+    except (OSError, ValueError) as e:
+        # A file we could not read is an absence, not a verdict about its contents.
+        print(f"case file could not be read ({type(e).__name__}), so nothing is claimed about it", file=sys.stderr)
+        return 3
 
     settings = load_settings()
     for w in settings.warnings:
@@ -87,10 +96,24 @@ def main(argv=None) -> int:
     run = CaseRun(registry, planner, clock, _limiter(settings, clock), settings)
     steps, findings = run.run(case, args.target, target_type=args.target_type)
 
-    report = render_case_report(case, findings, [], store, audit, clock.now().isoformat())
+    if claims_source is _UNSET:
+        # Nothing was passed: the offline demo answers from its own recorded stand-in, a live run asks the model.
+        source = recorded_claims if args.offline else (lambda findings_, refs: planner.claims(case, findings_, refs))
+    else:
+        source = claims_source   # an explicit None here means: no judgement layer, and the run says so
+
+    for finding in findings:
+        code_, line = tool_fact(finding)
+        print(f"[tool] {CODE_NAME[code_]} {line}")
+
+    code, claim_list, facts = build_claims(findings, source)
+    for c_, line in facts:
+        print(f"[claim] {CODE_NAME[c_]} {line}")
+
+    report = render_case_report(case, findings, claim_list, store, audit, clock.now().isoformat())
     Path(args.out).write_text(report, encoding="utf-8")
-    print(f"{len(steps)} planned step(s), {len(findings)} finding(s) -> {args.out}")
-    return 0
+    print(f"{len(steps)} planned step(s), {len(findings)} finding(s), {len(claim_list)} claim(s) -> {args.out}")
+    return weakest([code] + [tool_fact(f)[0] for f in findings])
 
 
 class _NullTransport:

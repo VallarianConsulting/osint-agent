@@ -24,16 +24,26 @@ class Planner:
     def plan(self, case: Case, target: str, available: list[str]) -> list[PlanStep]:
         raise NotImplementedError
 
+    def claims(self, case, findings, refs):
+        """The judgement call. A planner that does not answer it returns None, and the caller reports the
+        absence rather than writing a conclusion in its place."""
+        return None
+
 
 class MockPlanner(Planner):
     """Deterministic planner for tests and for a reproducible demo run."""
 
-    def __init__(self, steps=None):
+    def __init__(self, steps=None, claims=None):
         self.steps = list(steps or [])
+        self.recorded_claims = list(claims) if claims is not None else None
 
     def plan(self, case: Case, target: str, available: list[str]) -> list[PlanStep]:
         chosen = self.steps or list(available)
         return [PlanStep(s, "preset plan") for s in chosen if s in available]
+
+    def claims(self, case, findings, refs):
+        """Answers from the recorded fixture only. Nothing is invented here."""
+        return self.recorded_claims
 
 
 class OpenAICompatiblePlanner(Planner):
@@ -80,3 +90,37 @@ class OpenAICompatiblePlanner(Planner):
             else:
                 self.dropped.append(name)  # recorded, not executed
         return steps
+
+
+    CLAIMS_SYSTEM = (
+        "You are an OSINT claims assistant for a licensed investigator. "
+        'Return JSON: {"claims": [{"text": "one line", "evidence_ref": "E1"}]}. '
+        "Use only the evidence refs you are given. A claim with no ref is not allowed; "
+        "if nothing is supported by the evidence given, return an empty list. Do not invent sources."
+    )
+
+    def claims(self, case, findings, refs):
+        url = self.settings.model["base_url"].rstrip("/") + "/chat/completions"
+        body = json.dumps({
+            "model": self.settings.model["model"],
+            "messages": [
+                {"role": "system", "content": self.CLAIMS_SYSTEM},
+                {"role": "user", "content": f"case: {case.case_id} | refs: {', '.join(refs)} | findings: "
+                                            + "; ".join(f"{f.tool}={f.claim}" for f in findings)},
+            ],
+            "response_format": {"type": "json_object"},
+        })
+        try:
+            resp = self.http.post(url, body, headers={"Authorization": f"Bearer {self.settings.model['api_key']}"},
+                                  timeout=self.settings.timeout_seconds)
+        except Exception as e:
+            raise ValueError(f"claims call failed: {e}") from e
+        if resp.status != 200:
+            raise ValueError(f"claims endpoint answered {resp.status}")
+        data = resp.json()
+        content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+        try:
+            raw = json.loads(content)
+        except json.JSONDecodeError:
+            raise ValueError("claims call returned something that is not JSON")
+        return raw.get("claims", [])

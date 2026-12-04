@@ -89,11 +89,11 @@ examples/        case.example.json + demo.py (the sample report below comes from
 
 ```bash
 python3 -m pip install -r requirements.txt      # runtime needs nothing beyond the standard library
-python3 -m pytest -q                            # 60 tests, no network; the live test is skipped
+python3 -m pytest -q                            # 76 tests, no network, no install; the live test is skipped unless asked
 python3 examples/demo.py                        # the sample report, generated with mocks
 python3 -m osint_agent --case examples/case.example.json --target demo.example --offline
 python3 -m osint_agent --case examples/case.example.json --target demo.example
-python3 -m osint_agent --case examples/case.example.json --target theclub.tester --target-type handle
+python3 -m osint_agent --case examples/case.example.json --target fictional.handle --target-type handle
 ```
 
 Environment (all optional, see `.env.example`): the OpenAI-compatible endpoint, an official
@@ -153,9 +153,16 @@ _Refused, rate-limited and failed tools are listed in the timeline as what did n
 ```
 ## Test results
 
+Run from a clean clone with no install, 2026-12-04:
+
 ```
-60 passed, 1 skipped in 0.12s
+76 passed, 1 skipped in 0.24s
 ```
+
+The one skipped test is the opt-in live smoke test (`OSINT_LIVE_TEST=1`); it is not a test held back to make
+the count green. Three tests were corrected rather than deleted, and one of my own assertions was corrected (it read a code as one word when the printed code is `NO MATCH`): they asserted exit 0 for runs where nothing
+was retrieved, and under the contract below the honest exit for those runs is 2. Their intent — that the CLI
+runs offline and writes a report — is still asserted.
 
 With the live test asked for (`OSINT_LIVE_TEST=1`), the same suite against
 `https://example.com/` through the real fetcher:
@@ -173,7 +180,44 @@ rate limit refuses and then recovers; a failing tool does not stop the case; the
 follows name compression; non-200 and "not in the dataset" are reported as what they are;
 the planner posts its body (a GET-only fetch is what 404'd in a live run) and cannot name a
 tool that does not exist; the endpoint is built only from env config; every request carries a
-User-Agent; `python3 -m osint_agent` runs as a program; the report refuses an uncited claim;
+User-Agent; `python3 -m osint_agent` runs as a program; the report refuses an uncited claim; a claim naming no evidence is refused and named; a claim citing a ref the index does not hold is refused; a judgement layer that answers with nothing is reported as an absence and not a pass; a case file that cannot be read exits 3 and says it could not be read; an offline run that retrieved nothing exits 2 and says so;
 the timeline is ordered by time; the audit log carries the purpose on every line; a tool given the wrong kind of target is skipped and not run; a missing API key is a skip while a provider error stays an error.
+
+## What the CLI prints and what it exits with
+
+The CLI prints each fact as a code and a line, then exits with the weakest fact it printed:
+
+```
+3  something could not be read (a case file that is not a file, a claim that is not a record)
+2  something looked and is not there (a claim that names no evidence, a ref not in the index)
+0  every fact it printed was measured
+```
+
+Tool statuses map to those codes, and the mapping is stated rather than implied:
+
+```
+ok            -> 0   the finding is a record with its evidence
+no_match      -> 2   looked, nothing matched
+refused       -> 2   a rule said no before anything was looked at
+skipped       -> 2   the target is not the kind this tool reads; nothing was looked for
+rate_limited  -> 3   we could not look, so this is an absence, not a verdict about the data
+error         -> 3   the lookup failed
+```
+
+A status outside the mapping is reported as an absence, never defaulted to the nearest code. The CLI prints
+each fact as `[tool] CODE line` or `[claim] CODE line`, then exits with the weakest of what it printed.
+
+The narrative half runs in the product path, not only in tests: the model's claims are accepted only when they
+cite a ref that is really in the evidence index. A claim that names nothing, or names a ref the index does not
+contain, is refused and named on the line, and it does not become a line in the report. When no judgement
+layer is supplied, no claims are generated and the run says so — nothing is invented in place of a conclusion.
+
+`--offline` answers from recorded stand-ins. In that mode the claims come from a fixture-shaped stub that
+claims only what a finding itself recorded and cites its own ref; it says so in its own docstring, so a demo
+report is reproducible without a key and is not mistaken for a model's judgement.
+
+Not built here, and not implied: no PDF renderer (that would need a third-party library, and the runtime is
+standard library only), no provider SDKs, no live network in tests, and every fixture names a fictional
+subject — no real person is looked up in any fixture or in the sample report.
 
 MIT licensed.

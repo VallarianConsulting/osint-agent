@@ -62,7 +62,9 @@ def test_the_package_runs_as_a_program(tmp_path):
     p = subprocess.run([sys.executable, "-m", "osint_agent", "--case", str(case), "--target", "example.com",
                         "--offline", "--out", str(out), "--evidence-dir", str(tmp_path / "ev"),
                         "--audit-log", str(tmp_path / "audit.jsonl")], cwd=str(root), capture_output=True, text=True, timeout=60)
-    assert p.returncode == 0, p.stderr
+    # Empty mocks retrieve nothing, so there is nothing to claim: the honest exit is 2, and the run says why.
+    assert p.returncode == 2, p.stdout + p.stderr
+    assert "[claim] NO MATCH" in p.stdout and "the judgement layer returned none" in p.stdout
     assert out.exists()
     assert "Case DEMO-1" in out.read_text(encoding="utf-8")
 

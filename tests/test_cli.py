@@ -13,11 +13,14 @@ def write_case(tmp_path):
     return p
 
 
-def test_offline_run_produces_a_report_without_touching_the_network(tmp_path):
+def test_offline_run_produces_a_report_without_touching_the_network(tmp_path, capsys):
     code = main(["--case", str(write_case(tmp_path)), "--target", "demo.example",
                  "--out", str(tmp_path / "report.md"), "--evidence-dir", str(tmp_path / "ev"),
                  "--audit-log", str(tmp_path / "audit.jsonl"), "--offline"])
-    assert code == 0
+    # The mocks in this path hold nothing, so the run reports that as an absence and exits 2.
+    assert code == 2
+    out = capsys.readouterr().out
+    assert "[claim] NO MATCH" in out and "the judgement layer returned none" in out
     report = (tmp_path / "report.md").read_text(encoding="utf-8")
     assert "Case DEMO-0001" in report
     assert CASE["purpose"] in report
