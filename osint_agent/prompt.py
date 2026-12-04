@@ -40,7 +40,7 @@ def index_for(findings) -> dict[str, str]:
     return refs
 
 
-MD_META = "|[]!<>#*_`"
+MD_META = "\\|[]!<>#*_`"   # the backslash is escaped first: a backslash that is not escaped itself turns an escaped metacharacter back into a live one
 
 
 def escape_markdown(text, chars=MD_META):
@@ -56,7 +56,7 @@ def box(text: str, nonce=None) -> str:
     """A nonce-delimited data box. The nonce is random per call, so text in the data cannot close the box
     early and one run's box cannot be confused with another's."""
     n = nonce or secrets.token_hex(16)
-    t = escape_markdown(escape_control(text), chars="<>")
+    t = escape_markdown(escape_control(text), chars="\\<>")
     return f"{DATA_ONLY}\n<{n}>\n{t}\n</{n}>"
 
 

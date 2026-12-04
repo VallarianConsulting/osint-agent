@@ -97,3 +97,37 @@ def test_the_plan_box_is_random_too_and_defuses_brackets():
         if ch in "<>":
             assert i > 0 and inner[i - 1] == "\\", f"the {ch} inside the box is not escaped"
     assert "demo.test" in inner, "the target is still readable, only its metacharacters are defused"
+
+
+def markdown_columns(cell):
+    """Count table columns the way markdown reads them: a bar is a separator only when the run of backslashes
+    before it is even (an odd run means the bar itself is escaped)."""
+    n = 0
+    run = 0
+    for ch in cell:
+        if ch == "\\":
+            run += 1
+            continue
+        if ch == "|" and run % 2 == 0:
+            n += 1
+        run = 0
+    return n
+
+
+def test_a_backslash_in_tool_data_is_escaped_before_the_other_metacharacters():
+    out = prompt.escape_markdown("a \\| b")
+    assert out == "a \\\\\\| b", "the backslash is escaped first, so the pipe keeps its own escape"
+    assert markdown_columns("| " + out + " |") == 2, "the cell is still one column when markdown reads it"
+    out2 = prompt.escape_markdown("x \\< y")
+    assert out2 == "x \\\\\\< y" and markdown_columns("| " + out2 + " |") == 2
+
+
+def test_the_same_rule_applies_inside_the_data_box():
+    s = make_settings(model=MODEL_SETTINGS)
+    s.model_send_values = True
+    f = FakeFetcher({MODEL: ANSWER})
+    planner(f, s=s).claims(CASE, [finding("a record with a \\< in it", "https://demo.test/record")], ["E1"])
+    content = json.loads(f.calls[0]["body"])["messages"][1]["content"]
+    m = re.search(r"<([0-9a-f]{32})>", content)
+    inner = content[m.end(): content.index("</" + m.group(1))]
+    assert "a record with a \\\\\< in it" in inner, "the box escapes the backslash before the bracket, so the bracket keeps its escape"
