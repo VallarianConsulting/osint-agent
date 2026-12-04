@@ -88,7 +88,7 @@ def main(argv=None, claims_source=_UNSET) -> int:
         http = UrllibFetcher(settings.user_agent)
         registry = default_registry(settings, http, audit)
         try:
-            planner = OpenAICompatiblePlanner(http, settings)
+            planner = OpenAICompatiblePlanner(http, settings, audit=audit, clock=clock)
         except ValueError as e:
             print(f"planner: {e} - set OPENAI_BASE_URL, OPENAI_API_KEY and OPENAI_MODEL, or run with --offline", file=sys.stderr)
             return 2

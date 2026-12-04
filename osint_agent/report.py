@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from . import prompt
+from .prompt import index_for
 from .casefile import EvidenceStore, save_case
 from .ethics import AUTHORISED_USE
 from .models import Case, Finding
@@ -25,16 +27,6 @@ class ReportError(ValueError):
     pass
 
 
-def index_for(findings: list[Finding]) -> dict[str, int]:
-    """Evidence refs are stable: E1, E2 ... in the order the findings came in."""
-    refs = {}
-    n = 0
-    for f in findings:
-        if f.evidence is None:
-            continue
-        n += 1
-        refs[f.evidence.sha256] = f"E{n}"
-    return refs
 
 
 def render_case_report(case: Case, findings: list[Finding], claims: list[Claim], store: EvidenceStore, audit, observed_at: str) -> str:
@@ -56,13 +48,13 @@ def render_case_report(case: Case, findings: list[Finding], claims: list[Claim],
     for c in claims:
         if c.evidence_ref not in refs.values():
             raise ReportError(f"uncited claim: {c.text!r} (no evidence ref {c.evidence_ref})")
-        lines.append(f"- {c.text} [{c.evidence_ref}]")
+        lines.append(f"- {prompt.escape_control(c.text)} [{c.evidence_ref}]")
 
     lines += ["", "## Timeline", "", "| Retrieved | Tool | Status | Source | Claim |", "|---|---|---|---|---|"]
     for f in sorted(findings, key=lambda f: f.observed_at):
         ref = refs.get(f.evidence.sha256, "-") if f.evidence else "-"
         src = f.evidence.source if f.evidence else "-"
-        lines.append(f"| {f.observed_at} | {f.tool} | {f.status} | {src} | {f.claim} [{ref}] |")
+        lines.append(f"| {f.observed_at} | {f.tool} | {f.status} | {src} | {prompt.escape_control(f.claim)} [{ref}] |")
 
     lines += ["", "## Evidence index", "", "| Ref | Tool | Source | Retrieved | SHA-256 | Saved copy |", "|---|---|---|---|---|---|"]
     for item in record["findings"]:

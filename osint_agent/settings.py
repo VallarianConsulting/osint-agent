@@ -21,6 +21,7 @@ class Settings:
     model: dict = field(default_factory=dict)
     user_agent: str = DEFAULT_USER_AGENT
     hibp_key: str = ""
+    model_send_values: bool = False
     search: dict = field(default_factory=dict)
     warnings: list = field(default_factory=list)
 
@@ -53,6 +54,11 @@ def load_settings(env: dict | None = None) -> Settings:
         "model": (env.get("OPENAI_MODEL") or "").strip(),
     }
     s.hibp_key = (env.get("HIBP_API_KEY") or "").strip()
+    flag = (env.get("OSINT_MODEL_SEND_VALUES") or "").strip().lower()
+    if flag in ("1", "true", "yes", "on"):
+        s.model_send_values = True
+    elif flag:
+        s.warnings.append("OSINT_MODEL_SEND_VALUES is not a yes/no value, keeping the default (values are not sent)")
     s.user_agent = (env.get("OSINT_USER_AGENT") or DEFAULT_USER_AGENT).strip()
     s.search = {
         "base_url": (env.get("SEARCH_BASE_URL") or "").strip(),

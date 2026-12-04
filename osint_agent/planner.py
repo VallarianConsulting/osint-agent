@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
+from . import prompt
+from .clock import SystemClock
 from .models import Case
 from .settings import Settings
 
@@ -50,12 +52,15 @@ class OpenAICompatiblePlanner(Planner):
     SYSTEM = (
         "You are an OSINT planning assistant for a licensed investigator. "
         'Return JSON: {"plan": [{"tool": "name", "reason": "one line"}]}. '
-        "Use only the tool names you are given. Do not invent sources or facts."
+        "Use only the tool names you are given. Do not invent sources or facts. "
+        + prompt.DATA_ONLY
     )
 
-    def __init__(self, http, settings: Settings):
+    def __init__(self, http, settings: Settings, audit=None, clock=None):
         self.http = http
         self.settings = settings
+        self.audit = audit
+        self.clock = clock or SystemClock()
         self.dropped: list[str] = []
         for key in ("base_url", "api_key", "model"):
             if not settings.model.get(key):
@@ -67,7 +72,8 @@ class OpenAICompatiblePlanner(Planner):
             "model": self.settings.model["model"],
             "messages": [
                 {"role": "system", "content": self.SYSTEM},
-                {"role": "user", "content": f"case: {case.case_id} | subject: {case.subject} | target: {target} | tools: {', '.join(available)}"},
+                {"role": "user", "content": f"case: {case.case_id} | tools: {', '.join(available)}\n"
+                                            + prompt.box(f"subject: {case.subject}\ntarget: {target}", "data-plan")},
             ],
             "response_format": {"type": "json_object"},
         })
@@ -96,7 +102,8 @@ class OpenAICompatiblePlanner(Planner):
         "You are an OSINT claims assistant for a licensed investigator. "
         'Return JSON: {"claims": [{"text": "one line", "evidence_ref": "E1"}]}. '
         "Use only the evidence refs you are given. A claim with no ref is not allowed; "
-        "if nothing is supported by the evidence given, return an empty list. Do not invent sources."
+        "if nothing is supported by the evidence given, return an empty list. Do not invent sources. "
+        + prompt.DATA_ONLY
     )
 
     def claims(self, case, findings, refs):
@@ -105,8 +112,9 @@ class OpenAICompatiblePlanner(Planner):
             "model": self.settings.model["model"],
             "messages": [
                 {"role": "system", "content": self.CLAIMS_SYSTEM},
-                {"role": "user", "content": f"case: {case.case_id} | refs: {', '.join(refs)} | findings: "
-                                            + "; ".join(f"{f.tool}={f.claim}" for f in findings)},
+                {"role": "user", "content": f"case: {case.case_id} | refs: {', '.join(refs)}\n"
+                                            + prompt.box(prompt.findings_for_prompt(
+                                                findings, include_values=self.settings.model_send_values), "data-claims")},
             ],
             "response_format": {"type": "json_object"},
         })
@@ -119,6 +127,10 @@ class OpenAICompatiblePlanner(Planner):
             raise ValueError(f"claims endpoint answered {resp.status}")
         data = resp.json()
         content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+        if self.settings.model_send_values and self.audit is not None:
+            self.audit.record(case, "model", "claims-call", "disclosed_values",
+                              self.clock.now().isoformat(), "")
+
         try:
             raw = json.loads(content)
         except json.JSONDecodeError:
