@@ -73,7 +73,7 @@ class OpenAICompatiblePlanner(Planner):
             "messages": [
                 {"role": "system", "content": self.SYSTEM},
                 {"role": "user", "content": f"case: {case.case_id} | tools: {', '.join(available)}\n"
-                                            + prompt.box(f"subject: {case.subject}\ntarget: {target}", "data-plan")},
+                                            + prompt.box(f"subject: {case.subject}\ntarget: {target}")},
             ],
             "response_format": {"type": "json_object"},
         })
@@ -114,10 +114,15 @@ class OpenAICompatiblePlanner(Planner):
                 {"role": "system", "content": self.CLAIMS_SYSTEM},
                 {"role": "user", "content": f"case: {case.case_id} | refs: {', '.join(refs)}\n"
                                             + prompt.box(prompt.findings_for_prompt(
-                                                findings, include_values=self.settings.model_send_values), "data-claims")},
+                                                findings, include_values=self.settings.model_send_values))},
             ],
             "response_format": {"type": "json_object"},
         })
+        if self.settings.model_send_values and self.audit is not None:
+            # Written before the call: a call that fails is still a disclosure that happened.
+            self.audit.record(case, "model", "claims-call", "disclosed_values",
+                              self.clock.now().isoformat(), "")
+
         try:
             resp = self.http.post(url, body, headers={"Authorization": f"Bearer {self.settings.model['api_key']}"},
                                   timeout=self.settings.timeout_seconds)
@@ -127,10 +132,6 @@ class OpenAICompatiblePlanner(Planner):
             raise ValueError(f"claims endpoint answered {resp.status}")
         data = resp.json()
         content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-        if self.settings.model_send_values and self.audit is not None:
-            self.audit.record(case, "model", "claims-call", "disclosed_values",
-                              self.clock.now().isoformat(), "")
-
         try:
             raw = json.loads(content)
         except json.JSONDecodeError:

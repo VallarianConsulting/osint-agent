@@ -54,14 +54,16 @@ def render_case_report(case: Case, findings: list[Finding], claims: list[Claim],
     for f in sorted(findings, key=lambda f: f.observed_at):
         ref = refs.get(f.evidence.sha256, "-") if f.evidence else "-"
         src = f.evidence.source if f.evidence else "-"
-        lines.append(f"| {f.observed_at} | {f.tool} | {f.status} | {src} | {prompt.escape_control(f.claim)} [{ref}] |")
+        lines.append("| " + " | ".join([prompt.escape_markdown(prompt.escape_control(x)) for x in
+                                        (f.observed_at, f.tool, f.status, src, f"{prompt.escape_control(f.claim)} [{ref}]")]) + " |")
 
     lines += ["", "## Evidence index", "", "| Ref | Tool | Source | Retrieved | SHA-256 | Saved copy |", "|---|---|---|---|---|---|"]
     for item in record["findings"]:
         if not item["evidence"]:
             continue
-        lines.append(f"| {refs[item['evidence']['sha256']]} | {item['tool']} | {item['evidence']['source']} | "
-                     f"{item['evidence']['observed_at']} | {item['evidence']['sha256']} | {item['saved_copy_path']} |")
+        cells = [refs[item["evidence"]["sha256"]], item["tool"], item["evidence"]["source"],
+                 item["evidence"]["observed_at"], item["evidence"]["sha256"], item["saved_copy_path"]]
+        lines.append("| " + " | ".join(prompt.escape_markdown(prompt.escape_control(str(c))) for c in cells) + " |")
 
     lines += ["", "_Refused, rate-limited and failed tools are listed in the timeline as what did not happen._", ""]
     return "\n".join(lines)

@@ -18,6 +18,7 @@ the claim check all mean the same ref by the same name.
 """
 from __future__ import annotations
 
+import secrets
 import unicodedata
 
 from .models import Finding
@@ -39,9 +40,24 @@ def index_for(findings) -> dict[str, str]:
     return refs
 
 
-def box(text: str, nonce: str) -> str:
-    t = escape_control(text)
-    return f"{DATA_ONLY}\n<{nonce}>\n{t}\n</{nonce}>"
+MD_META = "|[]!<>#*_`"
+
+
+def escape_markdown(text, chars=MD_META):
+    """Backslash-escape markdown/HTML metacharacters so data reads as data in a table or a box.
+
+    Only the characters named here are escaped; the content itself is unchanged, so a reader can still see what
+    the tool recorded. The box gets angle brackets only, because that is what could close it early.
+    """
+    return "".join("\\" + ch if ch in chars else ch for ch in str(text))
+
+
+def box(text: str, nonce=None) -> str:
+    """A nonce-delimited data box. The nonce is random per call, so text in the data cannot close the box
+    early and one run's box cannot be confused with another's."""
+    n = nonce or secrets.token_hex(16)
+    t = escape_markdown(escape_control(text), chars="<>")
+    return f"{DATA_ONLY}\n<{n}>\n{t}\n</{n}>"
 
 
 def clean_claim(text):

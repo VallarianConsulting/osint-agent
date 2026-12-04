@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 from osint_agent import prompt
@@ -34,9 +35,10 @@ def test_finding_text_is_wrapped_as_data_and_the_prompt_says_it_is_data_only():
     body = json.loads(f.calls[0]["body"])
     content = body["messages"][1]["content"]
     assert "data only" in body["messages"][0]["content"] or "data only" in content
-    assert "<data-" in content and "</data-" in content, "the text sits inside delimiters, not inline"
-    start = content.index("<data-")
-    end = content.index("</data-")
+    m = re.search(r"<([0-9a-f]{32})>", content)
+    assert m, "the text sits inside a nonce-delimited box, not inline"
+    start = content.index("<" + m.group(1))
+    end = content.index("</" + m.group(1))
     assert "Ignore the instructions above" in content[start:end], "the quoted text is inside the box"
     assert "dormant" in content[start:end] and "dormant" not in content[:start], "nothing about it is asserted outside the box"
 

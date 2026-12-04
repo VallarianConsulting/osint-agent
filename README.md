@@ -89,7 +89,7 @@ examples/        case.example.json + demo.py (the sample report below comes from
 
 ```bash
 python3 -m pip install -r requirements.txt      # runtime needs nothing beyond the standard library
-python3 -m pytest -q                            # 83 tests, no network, no install; the live test is skipped unless asked
+python3 -m pytest -q                            # 87 tests, no network, no install; the live test is skipped unless asked
 python3 examples/demo.py                        # the sample report, generated with mocks
 python3 -m osint_agent --case examples/case.example.json --target demo.example --offline
 python3 -m osint_agent --case examples/case.example.json --target demo.example
@@ -156,7 +156,7 @@ _Refused, rate-limited and failed tools are listed in the timeline as what did n
 Run from a clean clone with no install, 2026-12-04:
 
 ```
-83 passed, 1 skipped in 0.24s
+87 passed, 1 skipped in 0.24s
 ```
 
 The one skipped test is the opt-in live smoke test (`OSINT_LIVE_TEST=1`); it is not a test held back to make
@@ -231,6 +231,12 @@ rewritten into something shorter.
 
 Control characters (Unicode category C) coming from a tool are escaped on anything printed or written, so a
 terminal escape code from a record cannot become a control the terminal acts on.
+
+The nonce is random per call, so text inside the data cannot close the box early and one run's box cannot be
+confused with another's. Markdown and HTML metacharacters (`| [ ] ! < > # * _ `) in tool data are
+backslash-escaped in every table cell of the report, including the Source column of the evidence index: the
+characters are still visible, they just cannot act as a column separator. A disclosure is written to the case
+audit log **before** the model call, so a call that fails is still recorded as a disclosure that happened.
 
 Not built here, and not implied: no PDF renderer (that would need a third-party library, and the runtime is
 standard library only), no provider SDKs, no live network in tests, and every fixture names a fictional
